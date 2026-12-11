@@ -1,0 +1,2146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>澳门赌场 21 点最优策略练习器 · Macau Blackjack Trainer</title>
+  <meta name="description" content="依据澳门博监局法定规章与主流赌场实测规则（6副牌CSM、S17、DOA/DAS、ES10提前投降、OBO仅输原注）打造的21点最优策略练习器，加密级随机发牌，每局自动EV复盘。" />
+  <meta property="og:title" content="澳门赌场 21 点最优策略练习器" />
+  <meta property="og:description" content="6副牌CSM · S17 · ES10提前投降 · OBO仅输原注 · 内置精确EV引擎与每局自动复盘" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a4232'/%3E%3Ctext x='32' y='44' font-size='36' text-anchor='middle' fill='%23ffffff'%3E%E2%99%A0%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #f1f5f9;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --primary: #0f766e;
+      --primary-foreground: #ffffff;
+      --link: #0284c7;
+    }
+    html.dark {
+      --background: #0b1120;
+      --content: #111827;
+      --card: #161f33;
+      --border: #263248;
+      --card-border: #263248;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #10b981;
+      --primary-foreground: #052e16;
+      --link: #38bdf8;
+    }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+    }
+    @keyframes dealIn {
+      from { opacity: 0; transform: translateY(-10px) scale(0.94); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .card-anim { animation: dealIn 0.22s ease-out both; }
+    .playing-card {
+      width: 62px;
+      height: 88px;
+      border-radius: 9px;
+      background: #ffffff;
+      color: #111827;
+      border: 1px solid rgba(15, 23, 42, 0.16);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 5px 6px;
+      user-select: none;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .playing-card.red { color: #dc2626; }
+    .playing-card.placeholder-card {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1.5px dashed rgba(255, 255, 255, 0.3);
+      color: rgba(255, 255, 255, 0.55);
+      box-shadow: none;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .felt-surface {
+      background: radial-gradient(circle at 50% 25%, #115e46 0%, #0a4232 62%, #072f24 100%);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      color: #ecfdf5;
+    }
+    .chart-cell {
+      min-width: 34px;
+      height: 28px;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      border-radius: 5px;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+    .chart-cell.highlight-cell {
+      outline: 2.5px solid #f59e0b;
+      outline-offset: 1px;
+      transform: scale(1.08);
+      z-index: 5;
+      position: relative;
+    }
+    /* Strategy cell semantic badges (high contrast across light & dark) */
+    .act-H  { background: #e2e8f0; color: #0f172a; }
+    .act-S  { background: #16a34a; color: #ffffff; }
+    .act-Dh { background: #2563eb; color: #ffffff; }
+    .act-Ds { background: #0284c7; color: #ffffff; }
+    .act-P  { background: #9333ea; color: #ffffff; }
+    .act-Rh, .act-Rp { background: #ea580c; color: #ffffff; }
+    .kbd-hint {
+      font-size: 11px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(128,128,128,0.18);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4 min-w-0">
+
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight">澳门赌场 21 点最优策略练习器</h1>
+            <span id="ruleBadge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-600/15 text-emerald-500 border border-emerald-500/30">
+              澳门标准 OBO · 赌场优势 0.16%
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            6副牌 CSM 连续随机洗牌 · 庄家软17停牌(S17) · 无暗牌(仅失原注 OBO) · 任意两张/分牌后可加倍(DOA/DAS) · 非A提前投降(ES10)
+          </p>
+        </div>
+
+        <!-- Tabs -->
+        <nav class="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full bg-[var(--content)] p-1 rounded-lg border border-[var(--border)]">
+          <button data-tab="play" class="tab-btn px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors">实战与复盘</button>
+          <button data-tab="chart" class="tab-btn px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors">澳门策略表</button>
+          <button data-tab="history" class="tab-btn px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors">历史与错题 <span id="mistakeBadge" class="ml-1 px-1.5 py-0.2 rounded-full bg-rose-500/20 text-rose-500 text-xs hidden">0</span></button>
+          <button data-tab="rules" class="tab-btn px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors">澳门规则调研</button>
+        </nav>
+      </div>
+
+      <!-- Compact Settings Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--border)] text-xs">
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            <span>规则:</span>
+            <select id="modeSelect" class="bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] rounded-md px-2 py-1 text-xs font-medium focus:outline-none">
+              <option value="OBO">澳门主流标准 OBO (仅输原注 · 0.16%)</option>
+              <option value="ENHC">欧式无暗牌 ENHC (全输 · 0.27%)</option>
+            </select>
+          </label>
+          <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            <span>发牌:</span>
+            <select id="dealModeSelect" class="bg-[var(--content)] text-[var(--foreground)] border border-[var(--border)] rounded-md px-2 py-1 text-xs font-medium focus:outline-none">
+              <option value="csm">完全随机 (澳门6副牌 CSM)</option>
+              <option value="shoe">固定6副牌靴 (切牌重洗)</option>
+              <option value="soft">专项随机: 软牌练习</option>
+              <option value="pair">专项随机: 对子分牌</option>
+              <option value="surrender">专项随机: 投降/10点边界局</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-[var(--muted-foreground)]">
+            <input id="insToggle" type="checkbox" checked class="accent-[var(--primary)] rounded" />
+            <span>遇庄A问保险</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none text-[var(--muted-foreground)]">
+            <input id="hintToggle" type="checkbox" class="accent-[var(--primary)] rounded" />
+            <span>出牌前提示</span>
+          </label>
+          <span id="rngInfo" class="inline-flex items-center gap-1 text-[var(--muted-foreground)] font-mono tabular-nums">
+            🎲 CSPRNG · 312张
+          </span>
+          <button id="themeToggle" type="button" title="切换亮色/暗色主题" class="px-2 py-1 rounded-md bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-80 transition text-xs font-medium">
+            🌙 暗色
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- TAB 1: PLAY & REVIEW -->
+    <main id="tab-play" class="tab-panel space-y-4">
+      <!-- KPI Strip -->
+      <section class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">最优决策率</div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="statAccuracy" class="text-xl font-bold tabular-nums">—</span>
+            <span id="statDecCount" class="text-xs text-[var(--muted-foreground)] tabular-nums">0 步决策</span>
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">连续最优 / 最高</div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="statStreak" class="text-xl font-bold tabular-nums">0</span>
+            <span id="statBestStreak" class="text-xs text-[var(--muted-foreground)] tabular-nums">最高 0</span>
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3">
+          <div class="text-xs text-[var(--muted-foreground)]">累计 EV 损失</div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="statEvLoss" class="text-xl font-bold tabular-nums">0.000</span>
+            <span class="text-xs text-[var(--muted-foreground)]">单位注</span>
+          </div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs text-[var(--muted-foreground)]">模拟筹码 (HK$)</div>
+            <div class="flex items-baseline gap-1.5 mt-1">
+              <span id="statBankroll" class="text-xl font-bold tabular-nums">10,000</span>
+              <span id="statPnL" class="text-xs font-semibold tabular-nums text-[var(--muted-foreground)]">(0)</span>
+            </div>
+          </div>
+          <button id="topUpBtn" title="重置/补充筹码" class="px-2 py-1 text-xs rounded-md bg-[var(--content)] border border-[var(--border)] hover:opacity-80 text-[var(--muted-foreground)]">补码</button>
+        </div>
+      </section>
+
+      <!-- Table + Post-Hand Review Grid -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- LEFT: CASINO TABLE (7 cols) -->
+        <div class="lg:col-span-7 space-y-3 min-w-0">
+          <div class="felt-surface rounded-2xl p-4 sm:p-5 shadow-sm space-y-5 relative overflow-hidden">
+            <!-- Table Arc Label -->
+            <div class="flex items-center justify-between text-xs text-emerald-100/75 border-b border-emerald-400/15 pb-2">
+              <span class="font-semibold tracking-wide">BLACKJACK PAYS 3 TO 2 · 软17停牌 · 非A可提前投降</span>
+              <span id="handCounter" class="font-mono tabular-nums">第 0 局</span>
+            </div>
+
+            <!-- Dealer Area -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-emerald-200/80">庄家 Dealer</span>
+                  <span id="dealerTotalBadge" class="px-2 py-0.5 rounded-full text-xs font-bold bg-black/30 text-white tabular-nums">—</span>
+                </div>
+                <span id="dealerStatusTag" class="text-xs font-semibold text-amber-300"></span>
+              </div>
+              <div id="dealerCards" class="flex flex-wrap items-center gap-2 min-h-[88px]">
+                <div class="playing-card placeholder-card text-xs">等待发牌</div>
+              </div>
+            </div>
+
+            <!-- Live Hint Banner (only if hintToggle is ON during player turn) -->
+            <div id="liveHintBanner" class="hidden rounded-lg px-3 py-2 bg-amber-500/20 border border-amber-400/40 text-amber-100 text-xs flex items-center justify-between gap-2">
+              <span id="liveHintText"></span>
+            </div>
+
+            <!-- Insurance Prompt Overlay (Inline on Table) -->
+            <div id="insuranceBox" class="hidden rounded-xl p-3.5 bg-slate-900/80 border border-amber-400/50 text-white space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="font-bold text-sm text-amber-300" id="insuranceTitle">庄家明牌为 A — 是否购买保险？</div>
+                <span class="text-xs text-slate-300">赔率 2:1</span>
+              </div>
+              <p class="text-xs text-slate-200" id="insuranceDesc">
+                可额外下注原注一半作为保险；若庄家拿到黑杰克，保险赔 2:1。注意：庄家明牌为 A 时澳门规则不允许投降。
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <button id="btnInsYes" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition">购买保险 / 1:1兑现 <span class="kbd-hint ml-1">Y</span></button>
+                <button id="btnInsNo" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition">拒绝保险，继续牌局 <span class="kbd-hint ml-1">N</span></button>
+              </div>
+            </div>
+
+            <!-- Player Hands Area -->
+            <div class="space-y-2 pt-1 border-t border-emerald-400/15">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-200/80">闲家 Player</span>
+                <span id="roundOutcomeTag" class="text-xs font-bold"></span>
+              </div>
+              <div id="playerHandsContainer" class="flex flex-wrap gap-3 min-h-[112px]">
+                <div class="flex items-center gap-2">
+                  <div class="playing-card placeholder-card text-xs">点击下方<br/>开始发牌</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Controls Card -->
+          <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 space-y-3">
+            <!-- Action Buttons (during play) -->
+            <div id="playControls" class="hidden space-y-2">
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <button id="btnHit" class="action-btn py-2.5 px-3 rounded-lg font-bold text-xs sm:text-sm bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 transition">
+                  <span>要牌</span><span class="kbd-hint">H</span>
+                </button>
+                <button id="btnStand" class="action-btn py-2.5 px-3 rounded-lg font-bold text-xs sm:text-sm bg-emerald-600 text-white hover:bg-emerald-500 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 transition">
+                  <span>停牌</span><span class="kbd-hint">S</span>
+                </button>
+                <button id="btnDouble" class="action-btn py-2.5 px-3 rounded-lg font-bold text-xs sm:text-sm bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 transition">
+                  <span>加倍</span><span class="kbd-hint">D</span>
+                </button>
+                <button id="btnSplit" class="action-btn py-2.5 px-3 rounded-lg font-bold text-xs sm:text-sm bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 transition">
+                  <span>分牌</span><span class="kbd-hint">P</span>
+                </button>
+                <button id="btnSurrender" class="col-span-2 sm:col-span-1 action-btn py-2.5 px-3 rounded-lg font-bold text-xs sm:text-sm bg-orange-600 text-white hover:bg-orange-500 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 transition">
+                  <span>提前投降</span><span class="kbd-hint">R</span>
+                </button>
+              </div>
+              <div id="actionDisabledHint" class="text-xs text-[var(--muted-foreground)] min-h-[16px]"></div>
+            </div>
+
+            <!-- Deal Controls (idle or round over) -->
+            <div id="dealControls" class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs text-[var(--muted-foreground)] mr-1">底注 (HK$):</span>
+                <button data-bet="300" class="bet-chip px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[var(--border)] bg-[var(--content)] transition">300</button>
+                <button data-bet="500" class="bet-chip px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[var(--border)] bg-[var(--content)] transition">500</button>
+                <button data-bet="1000" class="bet-chip px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[var(--border)] bg-[var(--content)] transition">1000</button>
+                <button data-bet="2000" class="bet-chip px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[var(--border)] bg-[var(--content)] transition">2000</button>
+              </div>
+              <button id="btnDeal" class="flex-1 sm:flex-none px-6 py-2.5 rounded-lg font-bold text-sm bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition flex items-center justify-center gap-2">
+                <span id="btnDealText">随机发牌</span>
+                <span class="kbd-hint">Space</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: POST-HAND REVIEW PANEL (5 cols) -->
+        <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 min-w-0">
+          <div class="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
+            <h2 class="text-sm font-bold flex items-center gap-1.5">
+              <span>📋 本局出牌复盘</span>
+            </h2>
+            <span id="reviewStatusChip" class="text-xs px-2 py-0.5 rounded-full bg-[var(--content)] text-[var(--muted-foreground)]">等待发牌</span>
+          </div>
+
+          <div id="reviewContent" class="space-y-3 text-xs">
+            <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 text-[var(--muted-foreground)] space-y-2 leading-relaxed">
+              <p class="font-semibold text-[var(--foreground)]">使用说明</p>
+              <p>1. 点击「随机发牌」或按 <code class="px-1 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">Space</code> 开始随机发牌（加密级随机洗牌）。</p>
+              <p>2. 正常完成要牌、停牌、加倍、分牌、提前投降或保险决策。</p>
+              <p>3. <strong>每局出完牌后</strong>，这里会自动逐一复盘你本局的每一步决策，给出<strong>澳门最优策略、各选项精确期望值(EV)、EV损失及策略解析</strong>。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- TAB 2: STRATEGY CHART -->
+    <section id="tab-chart" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold" id="chartTitle">澳门主流标准 21 点最优基本策略表 (OBO · 6副牌 · S17 · DAS · ES10)</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              以下全部 370 组决策均由内置 6 副牌精确动态规划引擎实时计算，与复盘判定完全一致。点击任意格子可查看各动作精确 EV。
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="px-2 py-0.5 rounded act-H">H 要牌</span>
+            <span class="px-2 py-0.5 rounded act-S">S 停牌</span>
+            <span class="px-2 py-0.5 rounded act-Dh">Dh 加倍/要牌</span>
+            <span class="px-2 py-0.5 rounded act-Ds">Ds 加倍/停牌</span>
+            <span class="px-2 py-0.5 rounded act-P">P 分牌</span>
+            <span class="px-2 py-0.5 rounded act-Rh">Rh/Rp 提前投降</span>
+          </div>
+        </div>
+
+        <!-- Cell Inspector -->
+        <div id="chartInspector" class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[var(--muted-foreground)]">点击下方策略表任意单元格，查看该手牌在当前澳门规则下各操作的精确期望值 (EV)。</span>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <div class="space-y-2 overflow-x-auto">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">硬牌 Hard Totals</h3>
+            <div id="chartHard"></div>
+          </div>
+          <div class="space-y-2 overflow-x-auto">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">软牌 Soft Totals</h3>
+            <div id="chartSoft"></div>
+          </div>
+          <div class="space-y-2 overflow-x-auto">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)]">对子 Pairs</h3>
+            <div id="chartPair"></div>
+          </div>
+        </div>
+
+        <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3 text-xs text-[var(--muted-foreground)] space-y-1">
+          <div class="font-semibold text-[var(--foreground)]">澳门 OBO（仅输原注）与 欧式 ENHC（全输）的核心策略差异：</div>
+          <p>• <strong>硬 11 vs 庄 10</strong>：OBO 下选 <strong class="text-blue-500">加倍 (Dh)</strong>；ENHC 下因怕庄家黑杰克输双倍改选 <strong>要牌 (H)</strong>。</p>
+          <p>• <strong>对 8 (8,8) vs 庄 A</strong>：OBO 下选 <strong class="text-purple-500">分牌 (P)</strong>；ENHC 下改选 <strong>要牌 (H)</strong>。</p>
+          <p>• <strong>对 A (A,A) vs 庄 A</strong>：OBO 下选 <strong class="text-purple-500">分牌 (P)</strong>；ENHC 下改选 <strong>要牌 (H)</strong>。</p>
+          <p>• <strong>对 8 (8,8) vs 庄 10</strong>：两种规则首两张均选 <strong class="text-orange-500">提前投降 (Rp/Rh)</strong>；若分牌后不可投降，OBO 分牌，ENHC 要牌。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: HISTORY & MISTAKES -->
+    <section id="tab-history" class="tab-panel hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Category Breakdown -->
+        <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold">分类正确率统计</h2>
+            <button id="clearStatsBtn" class="text-xs text-rose-500 hover:underline">清空记录</button>
+          </div>
+          <div id="categoryStats" class="space-y-2.5 text-xs"></div>
+        </div>
+
+        <!-- Hand History List -->
+        <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-sm font-bold">历史牌局复盘记录</h2>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button data-filter="all" class="hist-filter-btn px-2.5 py-1 rounded-md font-semibold border border-[var(--border)]">全部牌局</button>
+              <button data-filter="mistakes" class="hist-filter-btn px-2.5 py-1 rounded-md font-semibold border border-[var(--border)]">仅看错题</button>
+            </div>
+          </div>
+          <div id="historyList" class="space-y-2.5 text-xs">
+            <div class="text-[var(--muted-foreground)] py-8 text-center">暂无牌局记录，去实战练习几手吧！</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MACAU RULES REFERENCE -->
+    <section id="tab-rules" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 space-y-4 text-xs sm:text-sm leading-relaxed">
+        <div>
+          <h2 class="text-base font-bold">澳门赌场 21 点主流规则调研（依据澳门博监局法定规章与主流娱场实测）</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            参考《澳门特别行政区第57/2009号经济财政司司长批示〈Black Jack 或二十一点法定规章〉》及威尼斯人/金沙、永利、美高梅、新濠、澳博等主流赌台现行标准。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 space-y-1.5">
+            <h3 class="font-bold text-sm">1. 牌副与洗牌方式</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">主流使用 <strong>6副牌</strong>（极少数台为5副或8副），且澳门几乎全线使用<strong>连续洗牌机 (CSM)</strong>，每局或数局后将废牌自动放回洗牌机实时混洗。因此每局近似独立随机分布，无法传统算牌，但规则本身对玩家极其友好。</p>
+          </div>
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 space-y-1.5">
+            <h3 class="font-bold text-sm">2. 赔率与庄家规则 (S17)</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">首两张黑杰克 (Blackjack) 严格赔 <strong>3:2</strong>；普通赢赔 1:1，平手退本。庄家 16 点及以下必须补牌，达到 <strong>17 点（包括软17如 A+6）一律停牌 (S17)</strong>，比拉斯维加斯常见的 H17 对玩家更有利（降低约 0.22% 赌场优势）。</p>
+          </div>
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 space-y-1.5">
+            <h3 class="font-bold text-sm">3. 提前投降 (ES10 — 澳门最大福利)</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">只要庄家明牌<strong>不是 A</strong>（包括庄家明牌为 10/J/Q/K！），闲家可在拿到首两张牌后、要牌或分牌前选择<strong>提前投降 (Early Surrender)</strong>，直接输一半本金离场。因为能在庄家抽第二张牌组成 Blackjack 前直接止损，价值高达 <strong>0.24%</strong>！策略上应果断投降：<strong>硬14/15/16 对 10、硬16 对 9、7-7 对 10、8-8 对 10</strong>。</p>
+          </div>
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 space-y-1.5">
+            <h3 class="font-bold text-sm">4. 无暗牌与「仅输原注」(OBO)</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">开局庄家只发 1 张明牌，待所有闲家操作完毕后才发第 2 张牌。按澳门法定规章第16、17条及绝大多数主流场标准：若闲家加倍或分牌后庄家最终拿到黑杰克，<strong>闲家仅输掉原始底注 (OBO)</strong>，退还加倍/分牌追加的筹码。（少数欧式 ENHC 规则场会全输，可在顶部切换对比练习）。</p>
+          </div>
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 space-y-1.5">
+            <h3 class="font-bold text-sm">5. 加倍 (DOA/DAS) 与分牌 (Split)</h3>
+            <p class="text-xs text-[var(--muted-foreground)]"><strong>任意首两张牌均可加倍 (DOA)</strong>，且<strong>分牌后允许加倍 (DAS)</strong>（A分牌除外）。相同点数可分牌，最多分成 <strong>4 手牌</strong>；对 A 通常仅允许分一次，每张 A 只补发 1 张牌（分牌后 A+10 算普通 21 点，非 Blackjack）。</p>
+          </div>
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-3.5 space-y-1.5">
+            <h3 class="font-bold text-sm">6. 保险与实战避坑提醒</h3>
+            <p class="text-xs text-[var(--muted-foreground)]">庄家明牌为 A 时可买保险（赔 2:1）或手持黑杰克要求 1:1 兑现，但在 6 副牌 CSM 下庄家暗牌为 10 的概率仅约 30.8%（&lt; 33.3%），<strong>基本策略永远不买保险、不选 1:1 兑现</strong>。另外尽量避免台面边注（对子、幸运7、大小13，赌场优势高达 6%–31%）及注意同门搭注的控制权规则。</p>
+          </div>
+        </div>
+
+        <div class="rounded-lg bg-emerald-600/10 border border-emerald-500/30 p-3.5 text-xs">
+          <strong class="text-emerald-500">总结：</strong> 在澳门主流标准规则（6副牌 CSM、3:2、S17、DOA、DAS、OBO、ES10、A分1次）下，严格执行最优基本策略的赌场优势仅为 <strong>0.16%</strong>，是全球常规赌桌中对玩家最友好的 21 点规则之一。
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. EXACT 6-DECK MACAU BLACKJACK DP / EV ENGINE
+    // =========================================================================
+    const DECKS = 6;
+    const INIT_COUNTS = [0, 4*DECKS, 4*DECKS, 4*DECKS, 4*DECKS, 4*DECKS, 4*DECKS, 4*DECKS, 4*DECKS, 4*DECKS, 16*DECKS];
+    const UPCARDS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 1];
+    const ULABELS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'A'];
+
+    const ACTION_NAME = {
+      H: '要牌 (Hit)',
+      S: '停牌 (Stand)',
+      D: '加倍 (Double)',
+      P: '分牌 (Split)',
+      R: '提前投降 (Surrender)',
+      INS_Y: '买保险 / 1:1兑现',
+      INS_N: '不买保险'
+    };
+    const ACTION_SHORT = {
+      H: '要牌', S: '停牌', D: '加倍', P: '分牌', R: '提前投降',
+      INS_Y: '买保险', INS_N: '不买保险'
+    };
+
+    function cardProbs(counts) {
+      let tot = 0;
+      for (let v = 1; v <= 10; v++) tot += counts[v];
+      const p = new Float64Array(11);
+      for (let v = 1; v <= 10; v++) p[v] = counts[v] / tot;
+      return p;
+    }
+
+    function getDealerDist(u, probs) {
+      // [BJ, 17, 18, 19, 20, 21, BUST] under S17
+      const memo = new Map();
+      function rec(total, soft) {
+        if (total > 21) return [0, 0, 0, 0, 0, 0, 1];
+        if (total >= 17) {
+          const r = [0, 0, 0, 0, 0, 0, 0];
+          r[total - 16] = 1;
+          return r;
+        }
+        const key = total * 16 + soft;
+        if (memo.has(key)) return memo.get(key);
+        const res = [0, 0, 0, 0, 0, 0, 0];
+        for (let v = 1; v <= 10; v++) {
+          const p = probs[v];
+          if (!p) continue;
+          let nt = total + (v === 1 ? 11 : v);
+          let ns = soft + (v === 1 ? 1 : 0);
+          while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+          const sub = rec(nt, ns);
+          for (let i = 0; i < 7; i++) res[i] += p * sub[i];
+        }
+        memo.set(key, res);
+        return res;
+      }
+      const dist = [0, 0, 0, 0, 0, 0, 0];
+      for (let v2 = 1; v2 <= 10; v2++) {
+        const p2 = probs[v2];
+        if (!p2) continue;
+        if ((u === 1 && v2 === 10) || (u === 10 && v2 === 1)) {
+          dist[0] += p2;
+        } else {
+          let t = (u === 1 ? 11 : u) + (v2 === 1 ? 11 : v2);
+          let s = (u === 1 ? 1 : 0) + (v2 === 1 ? 1 : 0);
+          while (t > 21 && s > 0) { t -= 10; s--; }
+          const sub = rec(t, s);
+          for (let i = 0; i < 7; i++) dist[i] += p2 * sub[i];
+        }
+      }
+      return dist;
+    }
+
+    function computeEVForStart(c1, c2, u, mode) {
+      const counts = INIT_COUNTS.slice();
+      if (c1) counts[c1]--;
+      if (c2) counts[c2]--;
+      counts[u]--;
+      const probs = cardProbs(counts);
+      const ddist = getDealerDist(u, probs);
+      const pDbj = ddist[0];
+
+      const standNonBJ = new Float64Array(22);
+      for (let t = 4; t <= 21; t++) {
+        let ev = ddist[6];
+        for (let dt = 17; dt <= 21; dt++) {
+          const dp = ddist[dt - 16];
+          if (t > dt) ev += dp;
+          else if (t < dt) ev -= dp;
+        }
+        standNonBJ[t] = ev;
+      }
+
+      const hsMemo = new Map();
+      function hs(total, soft) {
+        if (total > 21) return [-1, -1, -1];
+        const key = total * 16 + soft;
+        if (hsMemo.has(key)) return hsMemo.get(key);
+        const se = standNonBJ[total] - pDbj;
+        let he = 0;
+        for (let v = 1; v <= 10; v++) {
+          const p = probs[v];
+          let nt = total + (v === 1 ? 11 : v);
+          let ns = soft + (v === 1 ? 1 : 0);
+          while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+          he += p * (nt > 21 ? -1 : hs(nt, ns)[0]);
+        }
+        const res = [Math.max(se, he), se, he];
+        hsMemo.set(key, res);
+        return res;
+      }
+
+      function doubleEV(total, soft) {
+        let ev = 0;
+        for (let v = 1; v <= 10; v++) {
+          const p = probs[v];
+          let nt = total + (v === 1 ? 11 : v);
+          let ns = soft + (v === 1 ? 1 : 0);
+          while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+          if (mode === 'OBO') {
+            ev += p * (nt <= 21 ? (2 * standNonBJ[nt] - pDbj) : (-2 * (1 - pDbj) - pDbj));
+          } else {
+            ev += p * (nt <= 21 ? (2 * standNonBJ[nt] - 2 * pDbj) : -2);
+          }
+        }
+        return ev;
+      }
+
+      let t0 = (c1 === 1 ? 11 : c1) + (c2 === 1 ? 11 : c2);
+      let s0 = (c1 === 1 ? 1 : 0) + (c2 === 1 ? 1 : 0);
+      while (t0 > 21 && s0 > 0) { t0 -= 10; s0--; }
+
+      const [, evS, evH] = hs(t0, s0);
+      const evD = doubleEV(t0, s0);
+      const out = { H: evH, S: evS, D: evD };
+      if (u !== 1) out.R = -0.5;
+
+      if (c1 && c1 === c2) {
+        if (c1 === 1) {
+          let oh = 0;
+          for (let v = 1; v <= 10; v++) {
+            oh += probs[v] * standNonBJ[11 + (v === 1 ? 1 : v)];
+          }
+          out.P = 2 * oh - (mode === 'OBO' ? 1 : 2) * pDbj;
+        } else if (mode === 'OBO') {
+          const nbMemo = new Map();
+          function hsNb(tt, ss) {
+            if (tt > 21) return -(1 - pDbj);
+            const key = tt * 16 + ss;
+            if (nbMemo.has(key)) return nbMemo.get(key);
+            const se = standNonBJ[tt];
+            let he = 0;
+            for (let vv = 1; vv <= 10; vv++) {
+              let ntt = tt + (vv === 1 ? 11 : vv);
+              let nss = ss + (vv === 1 ? 1 : 0);
+              while (ntt > 21 && nss > 0) { ntt -= 10; nss--; }
+              he += probs[vv] * (ntt > 21 ? -(1 - pDbj) : hsNb(ntt, nss));
+            }
+            const r = Math.max(se, he);
+            nbMemo.set(key, r);
+            return r;
+          }
+          const evV = new Float64Array(11);
+          for (let v = 1; v <= 10; v++) {
+            let nt = c1 + (v === 1 ? 11 : v);
+            let ns = v === 1 ? 1 : 0;
+            while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+            let de = 0;
+            for (let vv = 1; vv <= 10; vv++) {
+              let ntt = nt + (vv === 1 ? 11 : vv);
+              let nss = ns + (vv === 1 ? 1 : 0);
+              while (ntt > 21 && nss > 0) { ntt -= 10; nss--; }
+              de += probs[vv] * 2 * (ntt > 21 ? -(1 - pDbj) : standNonBJ[ntt]);
+            }
+            evV[v] = Math.max(hsNb(nt, ns), de);
+          }
+          const spMemo = new Map();
+          function sp(h, r) {
+            if (h === 0) return 0;
+            const key = h * 8 + r;
+            if (spMemo.has(key)) return spMemo.get(key);
+            let sum = 0;
+            for (let v = 1; v <= 10; v++) {
+              const ePlay = evV[v] + sp(h - 1, r);
+              if (v === c1 && r > 0) sum += probs[v] * Math.max(ePlay, sp(h + 1, r - 1));
+              else sum += probs[v] * ePlay;
+            }
+            spMemo.set(key, sum);
+            return sum;
+          }
+          out.P = sp(2, 2) - pDbj;
+        } else {
+          const evV = new Float64Array(11);
+          for (let v = 1; v <= 10; v++) {
+            let nt = c1 + (v === 1 ? 11 : v);
+            let ns = v === 1 ? 1 : 0;
+            while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+            evV[v] = Math.max(hs(nt, ns)[0], doubleEV(nt, ns));
+          }
+          const spMemo = new Map();
+          function sp(h, r) {
+            if (h === 0) return 0;
+            const key = h * 8 + r;
+            if (spMemo.has(key)) return spMemo.get(key);
+            let sum = 0;
+            for (let v = 1; v <= 10; v++) {
+              const ePlay = evV[v] + sp(h - 1, r);
+              if (v === c1 && r > 0) sum += probs[v] * Math.max(ePlay, sp(h + 1, r - 1));
+              else sum += probs[v] * ePlay;
+            }
+            spMemo.set(key, sum);
+            return sum;
+          }
+          out.P = sp(2, 2);
+        }
+      }
+      return out;
+    }
+
+    const STRATEGY_CACHE = {};
+    function getStrategyTable(mode) {
+      if (STRATEGY_CACHE[mode]) return STRATEGY_CACHE[mode];
+      const table = { hard: {}, soft: {}, pair: {} };
+
+      function genericEV(total, soft, u) {
+        const counts = INIT_COUNTS.slice();
+        counts[u]--;
+        const probs = cardProbs(counts);
+        const ddist = getDealerDist(u, probs);
+        const pDbj = ddist[0];
+        const standNonBJ = new Float64Array(22);
+        for (let t = 4; t <= 21; t++) {
+          let ev = ddist[6];
+          for (let dt = 17; dt <= 21; dt++) {
+            const dp = ddist[dt - 16];
+            if (t > dt) ev += dp;
+            else if (t < dt) ev -= dp;
+          }
+          standNonBJ[t] = ev;
+        }
+        const memo = new Map();
+        function hs(t, s) {
+          if (t > 21) return [-1, -1, -1];
+          const k = t * 16 + s;
+          if (memo.has(k)) return memo.get(k);
+          const se = standNonBJ[t] - pDbj;
+          let he = 0;
+          for (let v = 1; v <= 10; v++) {
+            let nt = t + (v === 1 ? 11 : v);
+            let ns = s + (v === 1 ? 1 : 0);
+            while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+            he += probs[v] * (nt > 21 ? -1 : hs(nt, ns)[0]);
+          }
+          const r = [Math.max(se, he), se, he];
+          memo.set(k, r);
+          return r;
+        }
+        const [, se, he] = hs(total, soft);
+        let de = 0;
+        for (let v = 1; v <= 10; v++) {
+          let nt = total + (v === 1 ? 11 : v);
+          let ns = soft + (v === 1 ? 1 : 0);
+          while (nt > 21 && ns > 0) { nt -= 10; ns--; }
+          if (mode === 'OBO') de += probs[v] * (nt <= 21 ? (2 * standNonBJ[nt] - pDbj) : (-2 * (1 - pDbj) - pDbj));
+          else de += probs[v] * (nt <= 21 ? (2 * standNonBJ[nt] - 2 * pDbj) : -2);
+        }
+        const res = { H: he, S: se, D: de };
+        if (u !== 1) res.R = -0.5;
+        return res;
+      }
+
+      // Hard 4..21
+      for (let tot = 4; tot <= 21; tot++) {
+        table.hard[tot] = {};
+        const combos = [];
+        for (let c1 = 2; c1 <= 10; c1++) {
+          const c2 = tot - c1;
+          if (c2 >= 2 && c2 <= 10 && c1 < c2) {
+            combos.push([c1, c2, INIT_COUNTS[c1] * INIT_COUNTS[c2]]);
+          }
+        }
+        for (const u of UPCARDS) {
+          const uk = u === 1 ? 'A' : String(u);
+          if (combos.length > 0) {
+            let wsum = 0;
+            const acc = { H: 0, S: 0, D: 0 };
+            for (const [c1, c2, w] of combos) {
+              wsum += w;
+              const ev = computeEVForStart(c1, c2, u, mode);
+              acc.H += w * ev.H;
+              acc.S += w * ev.S;
+              acc.D += w * ev.D;
+            }
+            const res = { H: acc.H / wsum, S: acc.S / wsum, D: acc.D / wsum };
+            if (u !== 1) res.R = -0.5;
+            table.hard[tot][uk] = res;
+          } else {
+            table.hard[tot][uk] = genericEV(tot, 0, u);
+          }
+        }
+      }
+
+      // Soft 12..21
+      for (let tot = 12; tot <= 21; tot++) {
+        table.soft[tot] = {};
+        const c2 = tot - 11;
+        for (const u of UPCARDS) {
+          const uk = u === 1 ? 'A' : String(u);
+          if (c2 >= 2 && c2 <= 9) {
+            table.soft[tot][uk] = computeEVForStart(1, c2, u, mode);
+          } else {
+            table.soft[tot][uk] = genericEV(tot, 1, u);
+          }
+        }
+      }
+
+      // Pairs 2..10, A
+      for (const c of [2, 3, 4, 5, 6, 7, 8, 9, 10, 1]) {
+        const pk = c === 1 ? 'A' : String(c);
+        table.pair[pk] = {};
+        for (const u of UPCARDS) {
+          const uk = u === 1 ? 'A' : String(u);
+          table.pair[pk][uk] = computeEVForStart(c, c, u, mode);
+        }
+      }
+
+      STRATEGY_CACHE[mode] = table;
+      return table;
+    }
+
+    // Evaluate optimal action given hand & currently legal actions
+    function evaluateHandStrategy(hand, dealerUpcardVal, legalActions, mode) {
+      const table = getStrategyTable(mode);
+      const uk = dealerUpcardVal === 1 ? 'A' : String(dealerUpcardVal);
+      const info = evalCards(hand.cards);
+      let cat = 'hard';
+      let key = String(info.total);
+
+      if (legalActions.includes('P') && hand.cards.length === 2 && hand.cards[0].val === hand.cards[1].val) {
+        cat = 'pair';
+        key = hand.cards[0].val === 1 ? 'A' : String(hand.cards[0].val);
+      } else if (info.soft) {
+        cat = 'soft';
+        key = String(info.total);
+      } else {
+        cat = 'hard';
+        key = String(Math.max(4, Math.min(21, info.total)));
+      }
+
+      const rawEvs = table[cat][key][uk];
+      const legalEvs = {};
+      let bestAct = legalActions[0];
+      let bestEv = -Infinity;
+      for (const act of legalActions) {
+        if (rawEvs[act] !== undefined) {
+          legalEvs[act] = rawEvs[act];
+          if (rawEvs[act] > bestEv) {
+            bestEv = rawEvs[act];
+            bestAct = act;
+          }
+        }
+      }
+
+      return { cat, key, uk, bestAct, bestEv, legalEvs };
+    }
+
+    function explainDecision(cat, key, uk, bestAct, legalEvs, mode, legalActions) {
+      const dStr = uk === 'A' ? 'A' : uk;
+      const dWeak = ['2','3','4','5','6'].includes(uk);
+      const dStrong = ['7','8','9','10','A'].includes(uk);
+
+      if (bestAct === 'R') {
+        if (uk === '10') {
+          if (cat === 'pair' && key === '8') {
+            return `澳门核心福利 (ES10)：庄家明牌 10 时允许提前投降，躲避庄家黑杰克风险。8-8 提前投降 EV = -0.500，优于${mode === 'OBO' ? '分牌 (' + fmtEv(legalEvs.P) + ')' : '要牌 (' + fmtEv(legalEvs.H) + ')'}。`;
+          }
+          if (cat === 'pair' && key === '7') {
+            return `澳门核心福利 (ES10)：7-7 (14点) 面对庄家 10 点，提前投降直接止损半注 (-0.500)，优于要牌 (${fmtEv(legalEvs.H)}) 和分牌 (${fmtEv(legalEvs.P)})。`;
+          }
+          return `澳门核心福利 (ES10)：硬 ${key} 面对庄家明牌 10 时，因可在庄家抽第二张牌组成黑杰克前提前投降，EV (-0.500) 明显优于继续要牌 (${fmtEv(legalEvs.H)}) 或停牌 (${fmtEv(legalEvs.S)})。`;
+        }
+        if (uk === '9') {
+          return `硬 16 是最弱的僵硬牌型，面对庄家强牌 9 点，提前投降止损半注 (-0.500) 略优于硬着头皮要牌 (${fmtEv(legalEvs.H)})。`;
+        }
+      }
+
+      if (cat === 'pair') {
+        if (bestAct === 'P') {
+          if (key === 'A') {
+            return mode === 'OBO'
+              ? `对 A 永远分牌！在澳门 OBO（仅输原注）规则下，即使面对庄家 A 分牌也只需承担原注的 BJ 风险，分牌 EV (${fmtEv(legalEvs.P)}) 远高于当硬/软 12 要牌 (${fmtEv(legalEvs.H)})。`
+              : `对 A 拆分成两手起手 11 点极具爆发力，分牌期望值 (${fmtEv(legalEvs.P)}) 远超不拆。`;
+          }
+          if (key === '8') {
+            return `硬 16 是最差点数，拆分 8-8 可把一手大概率输牌拆成两手起手 8 点的中等牌，大幅减少亏损${mode === 'OBO' && uk === 'A' ? '（澳门 OBO 保护下对庄 A 依然分牌）' : ''}。`;
+          }
+          if (key === '9') {
+            return `9-9 面对庄家 ${dStr} 时，18 点未必稳赢且庄家${dWeak ? '易爆牌' : '有较大概率成 18-19'}，分牌冲击两手 19 点期望值 (${fmtEv(legalEvs.P)}) 高于停牌 (${fmtEv(legalEvs.S)})。`;
+          }
+          return `澳门规则支持分牌后加倍 (DAS)，面对庄家弱牌 ${dStr}，拆分 ${key}-${key} 既可利用庄家高爆牌率，又能创造更多加倍良机。`;
+        }
+        if (key === '10') return `20 点胜率极高，绝不拆开 10 对去冒险换取未知结果。`;
+        if (key === '5' && bestAct === 'D') return `5-5 合计为极佳的 10 点，绝不分牌；面对庄家 ${dStr} 应果断加倍扩大收益。`;
+        if (key === '9' && bestAct === 'S') return `18 点面对庄家 ${dStr} 停牌已是较优结果（对 7 大概率庄家成 17，对 10/A 分牌风险过大）。`;
+        if (mode === 'ENHC' && (key === '8' || key === 'A') && (uk === 'A' || uk === '10')) {
+          return `ENHC 全输规则下，若庄家拿到黑杰克会没收分牌追加注码，因此 ${key}-${key} 对庄 ${dStr} 改选要牌以控制风险。`;
+        }
+      }
+
+      if (cat === 'soft') {
+        const other = Number(key) - 11;
+        if (bestAct === 'D') {
+          return `软 ${key} (A+${other}) 不会爆牌，面对庄家弱牌 ${dStr}（高爆牌区间），加倍能在安全的前提下最大化正期望值 (${fmtEv(legalEvs.D)})。`;
+        }
+        if (bestAct === 'S') {
+          return Number(key) >= 19
+            ? `软 ${key} 点数已经非常强势，直接停牌锁定胜率。`
+            : `软 18 面对庄家 ${dStr} 停牌稳健（${uk === '2' ? '对 2 停牌略优于加倍' : '面对 7/8 停牌可压制庄家 17 点'}）。`;
+        }
+        if (bestAct === 'H') {
+          return Number(key) === 18
+            ? `软 18 面对庄家强牌 ${dStr} 时不够安全（庄家均点接近 19），且带 A 要牌不会直接爆牌，应积极要牌博更大点数。`
+            : `软 ${key} 点数偏小且补一张牌绝不会爆牌，${legalActions.includes('D') ? '此时庄家牌面不适合加倍，应' : '3张及以上无法加倍，应'}继续要牌改善牌面。`;
+        }
+      }
+
+      // Hard totals
+      const t = Number(key);
+      if (bestAct === 'D') {
+        if (t === 11 && uk === '10') {
+          return `澳门 OBO 规则下加倍遇庄家黑杰克只输原注，因此 11 点对庄家 10 仍应果断加倍 (+${(legalEvs.D).toFixed(3)} 优于要牌 +${(legalEvs.H).toFixed(3)})。`;
+        }
+        return `硬 ${t} 补到 10 点牌即成 ${t + 10} 强牌，面对庄家 ${dStr} 应果断加倍扩大盈利优势。`;
+      }
+      if (bestAct === 'S') {
+        if (t >= 17) return `硬 ${t} 要牌爆牌概率过高，基本策略在硬 17 及以上一律停牌。`;
+        if (dWeak) return `面对庄家爆牌区间 (${dStr})，硬 ${t} 不必冒险要牌，停牌等待庄家自爆期望值更高 (${fmtEv(legalEvs.S)} vs 要牌 ${fmtEv(legalEvs.H)})。`;
+      }
+      if (bestAct === 'H') {
+        if (t === 11 && uk === 'A') {
+          return `在 6 副牌庄家软 17 停牌 (S17) 规则下，11 点对庄家 A 时要牌 (${fmtEv(legalEvs.H)}) 略优于加倍 (${fmtEv(legalEvs.D)})，因为若补到小牌还可以继续补牌。`;
+        }
+        if (t === 11 && uk === '10' && mode === 'ENHC') {
+          return `ENHC 全输规则下庄家 10 有约 7.7% 概率拿到黑杰克吃掉双倍注码，因此 11 对 10 改为要牌 (${fmtEv(legalEvs.H)} > 加倍 ${fmtEv(legalEvs.D)})。`;
+        }
+        if (t === 12 && (uk === '2' || uk === '3')) {
+          return `经典易错点：硬 12 只有补到 10 点牌才会爆 (概率 30.8%)，而庄家 2/3 爆牌率不如 4-6 高，因此对 2、3 应要牌而非停牌！`;
+        }
+        if (t >= 12 && t <= 16 && dStrong) {
+          return `面对庄家强牌 ${dStr}，硬 ${t} 停牌胜率极低，${legalActions.includes('R') ? '' : '当前无法投降，'}只能通过要牌争取搏到 17-21 点来挽回期望值。`;
+        }
+        return `硬 ${t} 点数偏小且补牌绝对安全（或加倍不划算），应继续要牌。`;
+      }
+
+      return `在当前澳门规则下，${ACTION_NAME[bestAct]} 拥有最高数学期望值 (${fmtEv(legalEvs[bestAct])})。`;
+    }
+
+    function fmtEv(v) {
+      if (v === undefined || v === null) return '—';
+      return (v >= 0 ? '+' : '') + v.toFixed(4);
+    }
+
+    // =========================================================================
+    // 2. CRYPTOGRAPHICALLY SECURE RANDOM DECK / CSM / SHOE
+    // =========================================================================
+    const SUITS = ['♠', '♥', '♦', '♣'];
+    const RANKS = [
+      { label: 'A', val: 1 },
+      { label: '2', val: 2 }, { label: '3', val: 3 }, { label: '4', val: 4 },
+      { label: '5', val: 5 }, { label: '6', val: 6 }, { label: '7', val: 7 },
+      { label: '8', val: 8 }, { label: '9', val: 9 }, { label: '10', val: 10 },
+      { label: 'J', val: 10 }, { label: 'Q', val: 10 }, { label: 'K', val: 10 }
+    ];
+
+    function cryptoRandInt(maxExclusive) {
+      const arr = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+      let r;
+      do {
+        crypto.getRandomValues(arr);
+        r = arr[0];
+      } while (r >= limit);
+      return r % maxExclusive;
+    }
+
+    function buildShuffledShoe(decks = 6) {
+      const cards = [];
+      for (let d = 0; d < decks; d++) {
+        for (const suit of SUITS) {
+          for (const rk of RANKS) {
+            cards.push({ rank: rk.label, suit, val: rk.val, red: suit === '♥' || suit === '♦' });
+          }
+        }
+      }
+      // Fisher-Yates unbiased CSPRNG shuffle
+      for (let i = cards.length - 1; i > 0; i--) {
+        const j = cryptoRandInt(i + 1);
+        const tmp = cards[i];
+        cards[i] = cards[j];
+        cards[j] = tmp;
+      }
+      return cards;
+    }
+
+    function evalCards(cards) {
+      let total = 0;
+      let aces = 0;
+      for (const c of cards) {
+        if (c.val === 1) { total += 11; aces++; }
+        else total += c.val;
+      }
+      while (total > 21 && aces > 0) {
+        total -= 10;
+        aces--;
+      }
+      const soft = aces > 0 && total <= 21;
+      const isNaturalBJ = cards.length === 2 && total === 21;
+      return { total, soft, bust: total > 21, isNaturalBJ };
+    }
+
+    function handLabel(cards, isSplit = false) {
+      const info = evalCards(cards);
+      if (info.bust) return `爆牌 ${info.total}`;
+      if (info.isNaturalBJ && !isSplit) return `Blackjack 21`;
+      if (cards.length === 2 && cards[0].val === cards[1].val && !isSplit) {
+        const r = cards[0].val === 1 ? 'A' : String(cards[0].val);
+        return `对${r} (${info.soft ? '软' : ''}${info.total})`;
+      }
+      return `${info.soft ? '软' : '硬'}${info.total}`;
+    }
+
+    // =========================================================================
+    // 3. GAME STATE & PERSISTENT STATS
+    // =========================================================================
+    const STORAGE_KEY = 'macau_bj_trainer_v1';
+    const DEFAULT_STATS = () => ({
+      handsPlayed: 0,
+      decisions: 0,
+      optimal: 0,
+      streak: 0,
+      bestStreak: 0,
+      totalEvLoss: 0,
+      bankroll: 10000,
+      netPnL: 0,
+      categories: {
+        hard: { ok: 0, total: 0 },
+        soft: { ok: 0, total: 0 },
+        pair: { ok: 0, total: 0 },
+        surrender: { ok: 0, total: 0 },
+        insurance: { ok: 0, total: 0 }
+      },
+      history: [] // up to 80 recent hands
+    });
+
+    function loadStats() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return DEFAULT_STATS();
+        const parsed = JSON.parse(raw);
+        return { ...DEFAULT_STATS(), ...parsed, categories: { ...DEFAULT_STATS().categories, ...(parsed.categories || {}) } };
+      } catch {
+        return DEFAULT_STATS();
+      }
+    }
+    function saveStats() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.stats));
+      } catch {}
+    }
+
+    const state = {
+      mode: 'OBO',          // 'OBO' | 'ENHC'
+      dealMode: 'csm',      // 'csm' | 'shoe' | 'soft' | 'pair' | 'surrender'
+      askInsurance: true,
+      showHints: false,
+      bet: 300,
+      shoe: buildShuffledShoe(DECKS),
+      shuffleCount: 1,
+      phase: 'idle',        // 'idle' | 'insurance' | 'player' | 'done'
+      dealerCards: [],
+      hands: [],            // { cards, bet, isSplit, fromAceSplit, doubled, surrendered, stood, result, payout, note }
+      activeHandIdx: 0,
+      insuranceBet: 0,
+      insuranceTaken: false,
+      evenMoneyTaken: false,
+      roundDecisions: [],   // logged decisions during current hand
+      roundSummary: null,
+      historyFilter: 'all',
+      highlightCell: null,  // { cat, key, uk }
+      stats: loadStats()
+    };
+
+    function drawCard() {
+      if (state.shoe.length < 15) {
+        state.shoe = buildShuffledShoe(DECKS);
+        state.shuffleCount++;
+      }
+      return state.shoe.pop();
+    }
+
+    function prepareShoeForNewHand() {
+      if (state.dealMode === 'shoe') {
+        // Fixed 6-deck shoe: reshuffle when <= 62 cards (~20% cut card)
+        if (state.shoe.length <= 62) {
+          state.shoe = buildShuffledShoe(DECKS);
+          state.shuffleCount++;
+        }
+      } else {
+        // Real Macau CSM: full 6-deck fresh random shuffle every hand
+        state.shoe = buildShuffledShoe(DECKS);
+        state.shuffleCount++;
+      }
+    }
+
+    function drawFilteredStartingHand() {
+      // Uses genuine CSPRNG shuffled 6-deck shoe; for optional drill modes draws first matching random cards cleanly
+      if (state.dealMode === 'csm' || state.dealMode === 'shoe') {
+        const p1 = drawCard();
+        const d1 = drawCard();
+        const p2 = drawCard();
+        return { p1, p2, d1 };
+      }
+
+      const pickFromShoe = (pred) => {
+        const idx = state.shoe.findIndex(pred);
+        if (idx === -1) return drawCard();
+        return state.shoe.splice(idx, 1)[0];
+      };
+
+      if (state.dealMode === 'soft') {
+        const p1 = pickFromShoe(c => c.val === 1);
+        const p2 = pickFromShoe(c => c.val >= 2 && c.val <= 9);
+        const d1 = drawCard();
+        return cryptoRandInt(2) === 0 ? { p1, p2, d1 } : { p1: p2, p2: p1, d1 };
+      }
+      if (state.dealMode === 'pair') {
+        const p1 = drawCard();
+        const p2 = pickFromShoe(c => c.val === p1.val);
+        const d1 = drawCard();
+        return { p1, p2, d1 };
+      }
+      if (state.dealMode === 'surrender') {
+        // Dealer 9 or 10 vs player hard 13-16 or 7-7 / 8-8
+        const d1 = pickFromShoe(c => c.val === 10 || (c.val === 9 && cryptoRandInt(4) === 0));
+        const targets = [
+          [10, 4], [10, 5], [10, 6], [9, 5], [9, 6], [9, 7], [7, 7], [8, 8], [10, 3], [9, 4]
+        ];
+        const [v1, v2] = targets[cryptoRandInt(targets.length)];
+        const p1 = pickFromShoe(c => c.val === v1);
+        const p2 = pickFromShoe(c => c.val === v2);
+        return cryptoRandInt(2) === 0 ? { p1, p2, d1 } : { p1: p2, p2: p1, d1 };
+      }
+      return { p1: drawCard(), p2: drawCard(), d1: drawCard() };
+    }
+
+    // =========================================================================
+    // 4. GAMEPLAY FLOW (AUTHENTIC MACAU RULES)
+    // =========================================================================
+    function startNewHand() {
+      prepareShoeForNewHand();
+      const { p1, p2, d1 } = drawFilteredStartingHand();
+
+      state.dealerCards = [d1];
+      state.hands = [{
+        cards: [p1, p2],
+        bet: state.bet,
+        isSplit: false,
+        fromAceSplit: false,
+        doubled: false,
+        surrendered: false,
+        stood: false,
+        result: null,
+        payout: 0,
+        note: ''
+      }];
+      state.activeHandIdx = 0;
+      state.insuranceBet = 0;
+      state.insuranceTaken = false;
+      state.evenMoneyTaken = false;
+      state.roundDecisions = [];
+      state.roundSummary = null;
+
+      const pInfo = evalCards(state.hands[0].cards);
+
+      // Dealer upcard is Ace -> Offer Insurance / Even Money (if enabled)
+      if (d1.val === 1 && state.askInsurance) {
+        state.phase = 'insurance';
+        renderAll();
+        return;
+      }
+
+      // Natural Blackjack check
+      if (pInfo.isNaturalBJ) {
+        if (d1.val === 10 || d1.val === 1) {
+          // Macau No Hole Card: dealer draws 2nd card to see if tie
+          finishDealerAndSettle();
+        } else {
+          // Immediate 3:2 win!
+          finishDealerAndSettle(true);
+        }
+        return;
+      }
+
+      state.phase = 'player';
+      renderAll();
+    }
+
+    function handleInsuranceDecision(takeIt) {
+      if (state.phase !== 'insurance') return;
+      const hand = state.hands[0];
+      const pInfo = evalCards(hand.cards);
+      const isEvenMoney = pInfo.isNaturalBJ;
+
+      // Exact insurance EV calculation given known cards
+      const tensSeen = hand.cards.filter(c => c.val === 10).length;
+      const pDbj = (96 - tensSeen) / 309;
+      let evYes, evNo, chosenAct, optAct, evLoss, rationale;
+
+      if (isEvenMoney) {
+        evYes = 1.0;
+        evNo = 1.5 * (1 - pDbj);
+        chosenAct = takeIt ? 'INS_Y' : 'INS_N';
+        optAct = 'INS_N';
+        evLoss = takeIt ? (evNo - evYes) : 0;
+        rationale = `庄家暗牌为 10 点组成黑杰克的概率仅 ${(pDbj*100).toFixed(1)}% (< 33.3%)。拒绝 1:1 提前兑现的长期期望值为 +${evNo.toFixed(4)} 注，严格高于立刻拿 1:1 (+1.0000 注)。`;
+      } else {
+        // Insurance bet is 0.5 units, pays 2:1 if dealer BJ (+1.0), else loses (-0.5)
+        evYes = 0.5 * (3 * pDbj - 1);
+        evNo = 0.0;
+        chosenAct = takeIt ? 'INS_Y' : 'INS_N';
+        optAct = 'INS_N';
+        evLoss = takeIt ? (evNo - evYes) : 0;
+        rationale = `6副牌连续洗牌机下庄家暗牌为 10 点的概率仅 ${(pDbj*100).toFixed(1)}%（需 > 33.3% 保险才划算），买半注保险的数学期望为 ${fmtEv(evYes)} 注（赌场优势约 7.7%），基本策略永远不买保险。`;
+      }
+
+      recordDecision({
+        handIdx: 0,
+        handLabelText: `${handLabel(hand.cards)} (${hand.cards.map(c=>c.rank).join(',')})`,
+        dealerUpcard: 'A',
+        isSplit: false,
+        category: 'insurance',
+        chartRef: null,
+        chosen: chosenAct,
+        optimal: optAct,
+        isOptimal: chosenAct === optAct,
+        evLoss,
+        evs: { INS_N: evNo, INS_Y: evYes },
+        rationale
+      });
+
+      if (isEvenMoney) {
+        if (takeIt) {
+          state.evenMoneyTaken = true;
+          hand.result = 'even_money';
+          hand.payout = hand.bet; // 1:1 immediate win
+          hand.note = '1:1 提前兑现';
+          finishDealerAndSettle(true);
+          return;
+        } else {
+          // Declined even money -> dealer draws 2nd card
+          finishDealerAndSettle();
+          return;
+        }
+      } else {
+        if (takeIt) {
+          state.insuranceTaken = true;
+          state.insuranceBet = hand.bet / 2;
+        }
+        state.phase = 'player';
+        renderAll();
+      }
+    }
+
+    function getLegalActions(hand) {
+      const info = evalCards(hand.cards);
+      if (info.bust || hand.stood || hand.surrendered || hand.doubled || hand.fromAceSplit) return [];
+      const acts = ['H', 'S'];
+      // DOA + DAS: Double allowed on any 2 cards (except split aces, handled above)
+      if (hand.cards.length === 2) {
+        acts.push('D');
+      }
+      // Split: 2 cards with same value, max 4 hands, Aces split once only
+      if (
+        hand.cards.length === 2 &&
+        hand.cards[0].val === hand.cards[1].val &&
+        state.hands.length < 4 &&
+        !(hand.cards[0].val === 1 && hand.isSplit)
+      ) {
+        acts.push('P');
+      }
+      // Early Surrender (ES10): initial un-split 2-card hand, dealer upcard != Ace
+      if (!hand.isSplit && hand.cards.length === 2 && state.dealerCards[0].val !== 1) {
+        acts.push('R');
+      }
+      return acts;
+    }
+
+    function performAction(act) {
+      if (state.phase !== 'player') return;
+      const hand = state.hands[state.activeHandIdx];
+      const legal = getLegalActions(hand);
+      if (!legal.includes(act)) return;
+
+      const dUp = state.dealerCards[0];
+      const evalRes = evaluateHandStrategy(hand, dUp.val, legal, state.mode);
+      const chosenEv = evalRes.legalEvs[act];
+      const evLoss = Math.max(0, evalRes.bestEv - chosenEv);
+      const isOpt = act === evalRes.bestAct || evLoss < 1e-6;
+
+      // Categorize for stats (if optimal is Surrender or player chose Surrender, also track surrender)
+      let statCat = evalRes.cat;
+      if (evalRes.bestAct === 'R' || act === 'R') statCat = 'surrender';
+
+      recordDecision({
+        handIdx: state.activeHandIdx,
+        handLabelText: `${state.hands.length > 1 ? `分牌#${state.activeHandIdx + 1} · ` : ''}${handLabel(hand.cards, hand.isSplit)} (${hand.cards.map(c=>c.rank).join(',')})`,
+        dealerUpcard: dUp.val === 1 ? 'A' : String(dUp.val),
+        isSplit: hand.isSplit,
+        category: statCat,
+        chartRef: { cat: evalRes.cat, key: evalRes.key, uk: evalRes.uk },
+        chosen: act,
+        optimal: evalRes.bestAct,
+        isOptimal: isOpt,
+        evLoss,
+        evs: evalRes.legalEvs,
+        rationale: explainDecision(evalRes.cat, evalRes.key, evalRes.uk, evalRes.bestAct, evalRes.legalEvs, state.mode, legal)
+      });
+
+      // Execute action
+      if (act === 'S') {
+        hand.stood = true;
+        advanceHandOrDealer();
+      } else if (act === 'R') {
+        hand.surrendered = true;
+        hand.result = 'surrender';
+        hand.payout = -hand.bet / 2;
+        hand.note = '提前投降 (退半注)';
+        finishDealerAndSettle(true);
+      } else if (act === 'H') {
+        hand.cards.push(drawCard());
+        const info = evalCards(hand.cards);
+        if (info.bust || info.total === 21) {
+          hand.stood = true;
+          advanceHandOrDealer();
+        } else {
+          renderAll();
+        }
+      } else if (act === 'D') {
+        hand.doubled = true;
+        hand.bet *= 2;
+        hand.cards.push(drawCard());
+        hand.stood = true;
+        advanceHandOrDealer();
+      } else if (act === 'P') {
+        const c1 = hand.cards[0];
+        const c2 = hand.cards[1];
+        const isAceSplit = c1.val === 1;
+        const h1 = {
+          cards: [c1, drawCard()],
+          bet: state.bet,
+          isSplit: true,
+          fromAceSplit: isAceSplit,
+          doubled: false,
+          surrendered: false,
+          stood: isAceSplit, // Macau rule: Split Aces receive 1 card only
+          result: null,
+          payout: 0,
+          note: isAceSplit ? '分A仅发1张' : ''
+        };
+        const h2 = {
+          cards: [c2, drawCard()],
+          bet: state.bet,
+          isSplit: true,
+          fromAceSplit: isAceSplit,
+          doubled: false,
+          surrendered: false,
+          stood: isAceSplit,
+          result: null,
+          payout: 0,
+          note: isAceSplit ? '分A仅发1张' : ''
+        };
+        state.hands.splice(state.activeHandIdx, 1, h1, h2);
+
+        if (isAceSplit) {
+          advanceHandOrDealer();
+        } else {
+          // If first split hand hits 21 immediately, auto-stand it
+          if (evalCards(h1.cards).total === 21) {
+            h1.stood = true;
+            advanceHandOrDealer();
+          } else {
+            renderAll();
+          }
+        }
+      }
+    }
+
+    function advanceHandOrDealer() {
+      for (let i = state.activeHandIdx; i < state.hands.length; i++) {
+        const h = state.hands[i];
+        const info = evalCards(h.cards);
+        if (!h.stood && !h.surrendered && !h.doubled && !info.bust && info.total < 21) {
+          state.activeHandIdx = i;
+          renderAll();
+          return;
+        } else if (!h.stood && info.total === 21) {
+          h.stood = true;
+        }
+      }
+      finishDealerAndSettle(false);
+    }
+
+    function finishDealerAndSettle(skipDealerDraw = false) {
+      // Determine if dealer needs to draw
+      const anyNeedDealer = !skipDealerDraw && (
+        state.insuranceTaken ||
+        state.hands.some(h => !h.surrendered && !evalCards(h.cards).bust) ||
+        (state.mode === 'OBO' && (state.hands.length > 1 || state.hands.some(h => h.doubled)) && (state.dealerCards[0].val === 10 || state.dealerCards[0].val === 1))
+      );
+
+      let dealerBJ = false;
+      if (anyNeedDealer) {
+        // Dealer draws 2nd card
+        state.dealerCards.push(drawCard());
+        const d2Info = evalCards(state.dealerCards);
+        dealerBJ = d2Info.isNaturalBJ;
+
+        // If dealer doesn't have BJ and at least one non-busted, non-BJ, non-surrendered hand exists, dealer plays to S17
+        const needHitTo17 = !dealerBJ && state.hands.some(h => {
+          const hi = evalCards(h.cards);
+          return !h.surrendered && !hi.bust && !(hi.isNaturalBJ && !h.isSplit);
+        });
+        if (needHitTo17) {
+          while (evalCards(state.dealerCards).total < 17) {
+            state.dealerCards.push(drawCard());
+          }
+        }
+      }
+
+      const dInfo = evalCards(state.dealerCards);
+      let totalPayout = 0;
+
+      // Insurance settlement
+      let insPayout = 0;
+      if (state.insuranceTaken) {
+        insPayout = dealerBJ ? state.insuranceBet * 2 : -state.insuranceBet;
+        totalPayout += insPayout;
+      }
+
+      // Hands settlement
+      let oboTriggered = false;
+      if (dealerBJ && state.mode === 'OBO') {
+        // Macau OBO (Original Bets Only):
+        // If single hand with Natural BJ -> Push
+        // If surrendered -> already -0.5 bet
+        // If even money -> already +1.0 bet
+        // Otherwise total loss across ALL doubled/split hands is capped at -1 * original base bet!
+        const h0 = state.hands[0];
+        if (state.hands.length === 1 && h0.surrendered) {
+          totalPayout += h0.payout;
+        } else if (state.hands.length === 1 && state.evenMoneyTaken) {
+          totalPayout += h0.payout;
+        } else if (state.hands.length === 1 && evalCards(h0.cards).isNaturalBJ && !h0.isSplit) {
+          h0.result = 'push';
+          h0.payout = 0;
+          h0.note = '双方黑杰克 · 平手';
+        } else {
+          const totalWagered = state.hands.reduce((s, h) => s + h.bet, 0);
+          oboTriggered = totalWagered > state.bet;
+          state.hands.forEach((h, idx) => {
+            h.result = 'lose';
+            h.payout = idx === 0 ? -state.bet : 0;
+            h.note = oboTriggered
+              ? (idx === 0 ? '庄家BJ · OBO仅输原注' : '庄家BJ · OBO退还追加注')
+              : '负于庄家黑杰克';
+          });
+          totalPayout -= state.bet;
+        }
+      } else {
+        // Normal or ENHC settlement
+        for (const h of state.hands) {
+          if (h.surrendered || state.evenMoneyTaken) {
+            totalPayout += h.payout;
+            continue;
+          }
+          const hi = evalCards(h.cards);
+          const isPlayerNatBJ = hi.isNaturalBJ && !h.isSplit;
+
+          if (dealerBJ) {
+            if (isPlayerNatBJ) {
+              h.result = 'push';
+              h.payout = 0;
+              h.note = '双方黑杰克 · 平手';
+            } else {
+              h.result = 'lose';
+              h.payout = -h.bet;
+              h.note = h.doubled || h.isSplit ? '庄家BJ · ENHC全输' : '负于庄家黑杰克';
+            }
+          } else if (isPlayerNatBJ) {
+            h.result = 'bj';
+            h.payout = h.bet * 1.5;
+            h.note = 'Blackjack 3:2 派彩';
+          } else if (hi.bust) {
+            h.result = 'lose';
+            h.payout = -h.bet;
+            h.note = '爆牌';
+          } else if (dInfo.bust) {
+            h.result = 'win';
+            h.payout = h.bet;
+            h.note = '庄家爆牌 · 胜';
+          } else if (hi.total > dInfo.total) {
+            h.result = 'win';
+            h.payout = h.bet;
+            h.note = `${hi.total} 胜 ${dInfo.total}`;
+          } else if (hi.total < dInfo.total) {
+            h.result = 'lose';
+            h.payout = -h.bet;
+            h.note = `${hi.total} 负 ${dInfo.total}`;
+          } else {
+            h.result = 'push';
+            h.payout = 0;
+            h.note = `${hi.total} 平手`;
+          }
+          totalPayout += h.payout;
+        }
+      }
+
+      // Finalize round stats & history
+      state.phase = 'done';
+      state.stats.handsPlayed++;
+      state.stats.bankroll += totalPayout;
+      state.stats.netPnL += totalPayout;
+
+      const mistakes = state.roundDecisions.filter(d => !d.isOptimal);
+      const roundEvLoss = state.roundDecisions.reduce((s, d) => s + d.evLoss, 0);
+
+      state.roundSummary = {
+        id: state.stats.handsPlayed,
+        mode: state.mode,
+        dealerCards: state.dealerCards.map(c => c.rank + c.suit),
+        dealerTotalText: dealerBJ ? 'Blackjack 21' : (state.dealerCards.length === 1 ? `明牌 ${state.dealerCards[0].rank}` : (dInfo.bust ? `爆牌 ${dInfo.total}` : `${dInfo.total}`)),
+        playerSummary: state.hands.map(h => `${h.cards.map(c=>c.rank).join(',')} (${h.note})`).join(' | '),
+        totalPayout,
+        insPayout,
+        oboTriggered,
+        decisions: state.roundDecisions.slice(),
+        mistakeCount: mistakes.length,
+        roundEvLoss,
+        timestamp: new Date().toLocaleTimeString('zh-CN', { hour12: false })
+      };
+
+      state.stats.history.unshift(state.roundSummary);
+      if (state.stats.history.length > 80) state.stats.history.pop();
+      saveStats();
+      renderAll();
+    }
+
+    function recordDecision(dec) {
+      state.roundDecisions.push(dec);
+      state.stats.decisions++;
+      if (dec.isOptimal) {
+        state.stats.optimal++;
+        state.stats.streak++;
+        if (state.stats.streak > state.stats.bestStreak) state.stats.bestStreak = state.stats.streak;
+      } else {
+        state.stats.streak = 0;
+        state.stats.totalEvLoss += dec.evLoss;
+      }
+      const catBucket = state.stats.categories[dec.category];
+      if (catBucket) {
+        catBucket.total++;
+        if (dec.isOptimal) catBucket.ok++;
+      }
+    }
+
+    // =========================================================================
+    // 5. RENDERING FUNCTIONS
+    // =========================================================================
+    function renderCardHTML(card) {
+      return `
+        <div class="playing-card card-anim ${card.red ? 'red' : ''}">
+          <div class="flex flex-col leading-none">
+            <span class="text-sm font-extrabold">${card.rank}</span>
+            <span class="text-xs">${card.suit}</span>
+          </div>
+          <div class="text-2xl text-center leading-none self-center">${card.suit}</div>
+          <div class="flex flex-col leading-none self-end rotate-180">
+            <span class="text-sm font-extrabold">${card.rank}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderHeaderAndStats();
+      renderTable();
+      renderReviewPanel();
+      renderHistoryTab();
+    }
+
+    function renderHeaderAndStats() {
+      const s = state.stats;
+      const badge = document.getElementById('ruleBadge');
+      if (state.mode === 'OBO') {
+        badge.textContent = '澳门标准 OBO · 赌场优势 0.16%';
+        badge.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-600/15 text-emerald-500 border border-emerald-500/30';
+      } else {
+        badge.textContent = '欧式全输 ENHC · 赌场优势 0.27%';
+        badge.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-600/15 text-amber-500 border border-amber-500/30';
+      }
+
+      document.getElementById('rngInfo').textContent = state.dealMode === 'shoe'
+        ? `🎲 CSPRNG 牌靴 · 剩 ${state.shoe.length}/312 张`
+        : `🎲 CSPRNG · 6副牌(312张) CSM`;
+
+      document.getElementById('statAccuracy').textContent = s.decisions > 0 ? `${((s.optimal / s.decisions) * 100).toFixed(1)}%` : '—';
+      document.getElementById('statDecCount').textContent = `${s.optimal}/${s.decisions} 步最优`;
+      document.getElementById('statStreak').textContent = String(s.streak);
+      document.getElementById('statBestStreak').textContent = `最高 ${s.bestStreak}`;
+      document.getElementById('statEvLoss').textContent = s.totalEvLoss > 0 ? `-${s.totalEvLoss.toFixed(3)}` : '0.000';
+      document.getElementById('statBankroll').textContent = s.bankroll.toLocaleString('en-US');
+
+      const pnlEl = document.getElementById('statPnL');
+      pnlEl.textContent = `(${s.netPnL >= 0 ? '+' : ''}${s.netPnL.toLocaleString('en-US')})`;
+      pnlEl.className = `text-xs font-semibold tabular-nums ${s.netPnL > 0 ? 'text-emerald-500' : (s.netPnL < 0 ? 'text-rose-500' : 'text-[var(--muted-foreground)]')}`;
+
+      const totalMistakeHands = s.history.filter(h => h.mistakeCount > 0).length;
+      const mb = document.getElementById('mistakeBadge');
+      if (totalMistakeHands > 0) {
+        mb.textContent = String(totalMistakeHands);
+        mb.classList.remove('hidden');
+      } else {
+        mb.classList.add('hidden');
+      }
+
+      // Highlight active bet chip
+      document.querySelectorAll('.bet-chip').forEach(btn => {
+        const active = Number(btn.dataset.bet) === state.bet;
+        btn.className = `bet-chip px-2.5 py-1.5 rounded-lg text-xs font-bold border transition ${
+          active
+            ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent'
+            : 'border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:opacity-80'
+        }`;
+      });
+    }
+
+    function renderTable() {
+      document.getElementById('handCounter').textContent = `第 ${state.phase === 'idle' ? state.stats.handsPlayed : state.stats.handsPlayed + (state.phase === 'done' ? 0 : 1)} 局`;
+
+      // Dealer
+      const dCardsEl = document.getElementById('dealerCards');
+      const dTotalBadge = document.getElementById('dealerTotalBadge');
+      const dStatusTag = document.getElementById('dealerStatusTag');
+
+      if (state.dealerCards.length === 0) {
+        dCardsEl.innerHTML = `<div class="playing-card placeholder-card text-xs">等待发牌</div>`;
+        dTotalBadge.textContent = '—';
+        dStatusTag.textContent = '';
+      } else {
+        let html = state.dealerCards.map(renderCardHTML).join('');
+        if (state.dealerCards.length === 1 && state.phase !== 'done') {
+          html += `<div class="playing-card placeholder-card text-xs leading-tight px-1">无暗牌<br/><span class="opacity-75">稍后补发</span></div>`;
+        }
+        dCardsEl.innerHTML = html;
+        const di = evalCards(state.dealerCards);
+        if (state.dealerCards.length === 1) {
+          dTotalBadge.textContent = `明牌 ${state.dealerCards[0].val === 1 ? 'A (11)' : state.dealerCards[0].val}`;
+          dStatusTag.textContent = state.dealerCards[0].val === 1 ? '不可投降 · 可买保险' : '支持提前投降 (ES10)';
+        } else {
+          dTotalBadge.textContent = di.isNaturalBJ ? 'BLACKJACK 21' : (di.bust ? `爆牌 ${di.total}` : `${di.soft ? '软' : ''}${di.total}`);
+          dStatusTag.textContent = di.isNaturalBJ ? '庄家黑杰克!' : (di.bust ? '庄家爆牌' : '庄家停牌');
+        }
+      }
+
+      // Insurance box
+      const insBox = document.getElementById('insuranceBox');
+      if (state.phase === 'insurance') {
+        const isEM = evalCards(state.hands[0].cards).isNaturalBJ;
+        document.getElementById('insuranceTitle').textContent = isEM
+          ? '你拿到 Blackjack，庄家明牌 A — 是否选择 1:1 提前兑现 (Even Money)？'
+          : '庄家明牌为 A — 是否购买保险 (原注一半，赔 2:1)？';
+        document.getElementById('insuranceDesc').textContent = isEM
+          ? `若选择 1:1 提前兑现，立刻稳拿 +HK$${state.bet}；若拒绝并继续，庄家不是黑杰克时你拿 3:2 (+HK$${state.bet * 1.5})，庄家也是黑杰克则平手。`
+          : `额外投入 HK$${state.bet / 2} 作为保险，若庄家组成黑杰克赔付 HK$${state.bet}。注意：澳门规则对庄家 A 不允许投降。`;
+        document.getElementById('btnInsYes').innerHTML = `${isEM ? '选择 1:1 提前兑现' : '购买保险'} <span class="kbd-hint ml-1">Y</span>`;
+        document.getElementById('btnInsNo').innerHTML = `${isEM ? '拒绝 1:1，博 3:2' : '不买保险，继续'} <span class="kbd-hint ml-1">N</span>`;
+        insBox.classList.remove('hidden');
+      } else {
+        insBox.classList.add('hidden');
+      }
+
+      // Player hands
+      const pContainer = document.getElementById('playerHandsContainer');
+      const roundTag = document.getElementById('roundOutcomeTag');
+      if (state.hands.length === 0) {
+        pContainer.innerHTML = `<div class="playing-card placeholder-card text-xs">点击下方<br/>随机发牌</div>`;
+        roundTag.textContent = '';
+      } else {
+        pContainer.innerHTML = state.hands.map((h, idx) => {
+          const active = state.phase === 'player' && idx === state.activeHandIdx;
+          const lbl = handLabel(h.cards, h.isSplit);
+          let resPill = '';
+          if (state.phase === 'done' && h.result) {
+            const pText = h.payout > 0 ? `+${h.payout}` : (h.payout < 0 ? `${h.payout}` : '±0');
+            const colorCls = h.payout > 0 ? 'bg-emerald-500 text-slate-950' : (h.payout < 0 ? 'bg-rose-500 text-white' : 'bg-slate-600 text-white');
+            resPill = `<span class="px-2 py-0.5 rounded-full text-xs font-bold ${colorCls}">${h.note} (${pText})</span>`;
+          } else if (h.doubled) {
+            resPill = `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-500/80 text-white">已加倍</span>`;
+          } else if (h.surrendered) {
+            resPill = `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-orange-500 text-white">已投降</span>`;
+          } else if (h.stood) {
+            resPill = `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-black/35 text-emerald-100">已停牌</span>`;
+          }
+          return `
+            <div class="rounded-xl p-2.5 transition ${active ? 'bg-white/12 ring-2 ring-amber-400' : 'bg-black/15'} space-y-2">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-white">${state.hands.length > 1 ? `#${idx+1} ` : ''}${lbl}</span>
+                <span class="font-mono text-emerald-200/90">HK$${h.bet}</span>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${h.cards.map(renderCardHTML).join('')}
+              </div>
+              ${resPill ? `<div class="pt-0.5">${resPill}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+
+        if (state.phase === 'done' && state.roundSummary) {
+          const p = state.roundSummary.totalPayout;
+          roundTag.textContent = p > 0 ? `本局净赢 +HK$${p}` : (p < 0 ? `本局净输 HK$${p}` : '本局平手 HK$0');
+          roundTag.className = `text-xs font-bold px-2.5 py-0.5 rounded-full ${p > 0 ? 'bg-emerald-500/25 text-emerald-200' : (p < 0 ? 'bg-rose-500/25 text-rose-200' : 'bg-white/15 text-white')}`;
+        } else {
+          roundTag.textContent = state.insuranceTaken ? `已投保 HK$${state.insuranceBet}` : '';
+          roundTag.className = 'text-xs font-semibold text-amber-300';
+        }
+      }
+
+      // Live Hint Banner
+      const hintBanner = document.getElementById('liveHintBanner');
+      if (state.showHints && state.phase === 'player') {
+        const hand = state.hands[state.activeHandIdx];
+        const legal = getLegalActions(hand);
+        const ev = evaluateHandStrategy(hand, state.dealerCards[0].val, legal, state.mode);
+        document.getElementById('liveHintText').innerHTML = `💡 练习提示：澳门最优决策为 <strong>${ACTION_NAME[ev.bestAct]}</strong> (EV: ${fmtEv(ev.bestEv)})`;
+        hintBanner.classList.remove('hidden');
+      } else if (state.showHints && state.phase === 'insurance') {
+        document.getElementById('liveHintText').innerHTML = `💡 练习提示：6副牌 CSM 下庄家黑杰克概率仅 ~30.8%，最优决策为 <strong>拒绝保险 / 拒绝 1:1 兑现</strong>`;
+        hintBanner.classList.remove('hidden');
+      } else {
+        hintBanner.classList.add('hidden');
+      }
+
+      // Controls visibility & disabled states
+      const playCtrl = document.getElementById('playControls');
+      const dealCtrl = document.getElementById('dealControls');
+      if (state.phase === 'player') {
+        playCtrl.classList.remove('hidden');
+        dealCtrl.classList.add('hidden');
+        const hand = state.hands[state.activeHandIdx];
+        const legal = getLegalActions(hand);
+        document.getElementById('btnHit').disabled = !legal.includes('H');
+        document.getElementById('btnStand').disabled = !legal.includes('S');
+        document.getElementById('btnDouble').disabled = !legal.includes('D');
+        document.getElementById('btnSplit').disabled = !legal.includes('P');
+        document.getElementById('btnSurrender').disabled = !legal.includes('R');
+
+        const reasons = [];
+        if (!legal.includes('R')) {
+          if (state.dealerCards[0].val === 1) reasons.push('庄家明牌为 A 时不可投降');
+          else if (hand.isSplit) reasons.push('分牌后不可投降');
+          else if (hand.cards.length > 2) reasons.push('仅首两张牌可投降/加倍');
+        }
+        document.getElementById('actionDisabledHint').textContent = reasons.join(' · ');
+      } else if (state.phase === 'insurance') {
+        playCtrl.classList.add('hidden');
+        dealCtrl.classList.add('hidden');
+      } else {
+        playCtrl.classList.add('hidden');
+        dealCtrl.classList.remove('hidden');
+        document.getElementById('btnDealText').textContent = state.phase === 'done' ? '发下一手牌' : '随机发牌';
+      }
+    }
+
+    function renderReviewPanel() {
+      const chip = document.getElementById('reviewStatusChip');
+      const box = document.getElementById('reviewContent');
+
+      if (state.phase === 'idle') {
+        chip.textContent = '等待发牌';
+        chip.className = 'text-xs px-2 py-0.5 rounded-full bg-[var(--content)] text-[var(--muted-foreground)]';
+        return;
+      }
+
+      if (state.phase === 'player' || state.phase === 'insurance') {
+        chip.textContent = `出牌中 (${state.roundDecisions.length} 步已记录)`;
+        chip.className = 'text-xs px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500 font-semibold';
+        box.innerHTML = `
+          <div class="rounded-lg bg-[var(--content)] border border-[var(--border)] p-4 text-center space-y-2">
+            <div class="text-sm font-semibold text-[var(--foreground)]">正在进行本局决策...</div>
+            <p class="text-xs text-[var(--muted-foreground)]">
+              已记录 <strong>${state.roundDecisions.length}</strong> 步操作。为保证真实训练效果，出完牌后将立即自动展开本局完整最优策略复盘与 EV 对比。
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      // Phase === 'done': Render complete post-hand review!
+      const sum = state.roundSummary;
+      if (!sum) return;
+
+      if (sum.decisions.length === 0) {
+        chip.textContent = '无需决策';
+        chip.className = 'text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-semibold';
+        box.innerHTML = `
+          <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3.5 space-y-1.5">
+            <div class="font-bold text-sm text-emerald-500">🎉 天和 Blackjack！</div>
+            <p class="text-[var(--muted-foreground)]">首两张牌直接拿到 21 点黑杰克，无需任何策略决策，直接按 3:2 结算。</p>
+          </div>
+        `;
+        return;
+      }
+
+      const perfect = sum.mistakeCount === 0;
+      chip.textContent = perfect ? '✅ 全部最优' : `⚠️ ${sum.mistakeCount} 处非最优`;
+      chip.className = perfect
+        ? 'text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold'
+        : 'text-xs px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-500 font-bold';
+
+      let html = `
+        <div class="rounded-xl p-3 border ${perfect ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/30'} space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-sm ${perfect ? 'text-emerald-500' : 'text-rose-500'}">
+              ${perfect ? '✅ 完美出牌！所有决策均符合澳门最优策略' : `❌ 本局有 ${sum.mistakeCount} 步偏离最优策略`}
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--muted-foreground)]">
+            <span>累计 EV 损失: <strong class="tabular-nums ${sum.roundEvLoss > 0 ? 'text-rose-500' : 'text-emerald-500'}">${sum.roundEvLoss > 0 ? '-' + sum.roundEvLoss.toFixed(4) : '0.0000'}</strong> 注</span>
+            <span>庄家结果: <strong>${sum.dealerTotalText}</strong></span>
+            ${sum.oboTriggered ? '<span class="text-emerald-500 font-semibold">🛡️ 触发澳门 OBO 仅输原注保护</span>' : ''}
+          </div>
+        </div>
+      `;
+
+      html += sum.decisions.map((d, i) => {
+        const sortedEvs = Object.entries(d.evs).sort((a, b) => b[1] - a[1]);
+        const evPills = sortedEvs.map(([act, ev]) => {
+          const isBest = act === d.optimal;
+          const isUserWrong = act === d.chosen && !d.isOptimal;
+          let cls = 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)]';
+          if (isBest) cls = 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500 font-bold';
+          else if (isUserWrong) cls = 'bg-rose-500/15 border-rose-500/40 text-rose-500 font-bold';
+          return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded border tabular-nums ${cls}">${ACTION_SHORT[act]} ${fmtEv(ev)}${isBest ? ' ★' : ''}</span>`;
+        }).join('');
+
+        const locateBtn = d.chartRef
+          ? `<button class="locate-chart-btn text-[var(--link)] hover:underline font-medium" data-cat="${d.chartRef.cat}" data-key="${d.chartRef.key}" data-uk="${d.chartRef.uk}">策略表定位 ↗</button>`
+          : '';
+
+        return `
+          <div class="rounded-xl bg-[var(--content)] border ${d.isOptimal ? 'border-[var(--border)]' : 'border-rose-500/40'} p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-bold text-[var(--foreground)]">
+                #${i + 1} ${d.handLabelText} <span class="text-[var(--muted-foreground)] font-normal">vs</span> 庄家 ${d.dealerUpcard}
+              </div>
+              <span class="px-1.5 py-0.5 rounded text-xs font-bold ${d.isOptimal ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'}">
+                ${d.isOptimal ? '最优 ✓' : `损失 ${d.evLoss.toFixed(4)}`}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                你的选择: <strong class="${d.isOptimal ? 'text-emerald-500' : 'text-rose-500'}">${ACTION_NAME[d.chosen]}</strong>
+                ${!d.isOptimal ? `<span class="mx-1 text-[var(--muted-foreground)]">→</span> 最优: <strong class="text-emerald-500">${ACTION_NAME[d.optimal]}</strong>` : ''}
+              </div>
+              ${locateBtn}
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">${evPills}</div>
+
+            <p class="text-[var(--muted-foreground)] leading-relaxed pt-1 border-t border-[var(--border)]">
+              ${d.rationale}
+            </p>
+          </div>
+        `;
+      }).join('');
+
+      box.innerHTML = html;
+
+      box.querySelectorAll('.locate-chart-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.highlightCell = { cat: btn.dataset.cat, key: btn.dataset.key, uk: btn.dataset.uk };
+          switchTab('chart');
+          renderStrategyChart();
+          inspectChartCell(btn.dataset.cat, btn.dataset.key, btn.dataset.uk);
+        });
+      });
+    }
+
+    // =========================================================================
+    // 6. STRATEGY CHART RENDERING
+    // =========================================================================
+    function getCellCode(evs) {
+      const acts = Object.keys(evs);
+      let best = acts[0];
+      for (const a of acts) if (evs[a] > evs[best]) best = a;
+      if (best === 'D') {
+        const fb = evs.S > evs.H ? 's' : 'h';
+        return 'D' + fb;
+      }
+      if (best === 'R') {
+        const nonR = acts.filter(a => a !== 'R');
+        let fb = nonR[0];
+        for (const a of nonR) if (evs[a] > evs[fb]) fb = a;
+        return 'R' + fb.toLowerCase();
+      }
+      return best;
+    }
+
+    function buildMatrixHTML(cat, rows, table) {
+      let html = `<table class="w-full border-separate border-spacing-1 text-xs"><thead><tr><th class="text-left text-[var(--muted-foreground)] px-1">手牌</th>`;
+      for (const ul of ULABELS) {
+        html += `<th class="text-center text-[var(--muted-foreground)] font-bold">${ul}</th>`;
+      }
+      html += `</tr></thead><tbody>`;
+      for (const r of rows) {
+        html += `<tr><td class="font-bold whitespace-nowrap px-1 text-[var(--foreground)]">${r.label}</td>`;
+        for (const uk of ULABELS) {
+          const evs = table[cat][r.key][uk];
+          const code = getCellCode(evs);
+          const isHL = state.highlightCell && state.highlightCell.cat === cat && state.highlightCell.key === String(r.key) && state.highlightCell.uk === uk;
+          html += `<td><button class="chart-cell w-full act-${code} ${isHL ? 'highlight-cell' : ''}" data-cat="${cat}" data-key="${r.key}" data-uk="${uk}">${code}</button></td>`;
+        }
+        html += `</tr>`;
+      }
+      html += `</tbody></table>`;
+      return html;
+    }
+
+    function renderStrategyChart() {
+      const table = getStrategyTable(state.mode);
+      document.getElementById('chartTitle').textContent = state.mode === 'OBO'
+        ? '澳门主流标准 21 点最优基本策略表 (OBO 仅输原注 · 6副牌 · S17 · DAS · ES10)'
+        : '欧式无暗牌 21 点最优基本策略表 (ENHC 全输 · 6副牌 · S17 · DAS · ES10)';
+
+      const hardRows = [];
+      for (let t = 8; t <= 18; t++) hardRows.push({ key: String(t), label: t === 8 ? '≤8' : (t === 18 ? '18+' : String(t)) });
+      const softRows = [];
+      for (let t = 13; t <= 20; t++) softRows.push({ key: String(t), label: `A,${t - 11} (软${t})` });
+      const pairRows = ['2','3','4','5','6','7','8','9','10','A'].map(k => ({ key: k, label: `${k},${k}` }));
+
+      document.getElementById('chartHard').innerHTML = buildMatrixHTML('hard', hardRows, table);
+      document.getElementById('chartSoft').innerHTML = buildMatrixHTML('soft', softRows, table);
+      document.getElementById('chartPair').innerHTML = buildMatrixHTML('pair', pairRows, table);
+
+      document.querySelectorAll('.chart-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.highlightCell = { cat: btn.dataset.cat, key: btn.dataset.key, uk: btn.dataset.uk };
+          renderStrategyChart();
+          inspectChartCell(btn.dataset.cat, btn.dataset.key, btn.dataset.uk);
+        });
+      });
+    }
+
+    function inspectChartCell(cat, key, uk) {
+      const table = getStrategyTable(state.mode);
+      const evs = table[cat][key][uk];
+      if (!evs) return;
+      const sorted = Object.entries(evs).sort((a, b) => b[1] - a[1]);
+      const title = cat === 'hard' ? `硬 ${key}` : (cat === 'soft' ? `软 ${key} (A+${Number(key)-11})` : `对子 ${key},${key}`);
+      const bestAct = sorted[0][0];
+      const pills = sorted.map(([a, v], i) =>
+        `<span class="px-2 py-0.5 rounded border tabular-nums ${i===0 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500 font-bold' : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)]'}">${ACTION_SHORT[a]}: ${fmtEv(v)}</span>`
+      ).join('');
+      document.getElementById('chartInspector').innerHTML = `
+        <div class="font-bold text-[var(--foreground)]">${title} vs 庄家 ${uk} → 最优: <span class="text-emerald-500">${ACTION_NAME[bestAct]}</span></div>
+        <div class="flex flex-wrap gap-1.5">${pills}</div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. HISTORY & CATEGORY STATS RENDERING
+    // =========================================================================
+    function renderHistoryTab() {
+      const cats = [
+        { k: 'hard', label: '硬牌决策 (Hard)' },
+        { k: 'soft', label: '软牌决策 (Soft)' },
+        { k: 'pair', label: '对子分牌 (Pairs)' },
+        { k: 'surrender', label: '提前投降 (ES10)' },
+        { k: 'insurance', label: '保险 / 1:1 决策' }
+      ];
+      document.getElementById('categoryStats').innerHTML = cats.map(c => {
+        const b = state.stats.categories[c.k] || { ok: 0, total: 0 };
+        const pct = b.total > 0 ? Math.round((b.ok / b.total) * 100) : 0;
+        const barColor = pct >= 90 ? 'bg-emerald-500' : (pct >= 70 ? 'bg-amber-500' : 'bg-rose-500');
+        return `
+          <div class="space-y-1">
+            <div class="flex justify-between">
+              <span class="font-medium">${c.label}</span>
+              <span class="tabular-nums text-[var(--muted-foreground)]">${b.total > 0 ? `${pct}% (${b.ok}/${b.total})` : '暂无'}</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-[var(--content)] overflow-hidden border border-[var(--border)]">
+              <div class="h-full ${b.total > 0 ? barColor : 'bg-transparent'} transition-all" style="width:${pct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.hist-filter-btn').forEach(btn => {
+        const active = btn.dataset.filter === state.historyFilter;
+        btn.className = `hist-filter-btn px-2.5 py-1 rounded-md font-semibold border transition ${
+          active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]'
+        }`;
+      });
+
+      const listEl = document.getElementById('historyList');
+      const items = state.historyFilter === 'mistakes'
+        ? state.stats.history.filter(h => h.mistakeCount > 0)
+        : state.stats.history;
+
+      if (items.length === 0) {
+        listEl.innerHTML = `<div class="text-[var(--muted-foreground)] py-8 text-center">${state.historyFilter === 'mistakes' ? '太棒了！目前没有错题记录。' : '暂无牌局记录，去实战练习几手吧！'}</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map(h => {
+        const perfect = h.mistakeCount === 0;
+        const pCls = h.totalPayout > 0 ? 'text-emerald-500' : (h.totalPayout < 0 ? 'text-rose-500' : 'text-[var(--muted-foreground)]');
+        const decRows = h.decisions.map(d => `
+          <div class="flex flex-wrap items-center justify-between gap-2 py-1 border-t border-[var(--border)]">
+            <span>${d.handLabelText} vs 庄 ${d.dealerUpcard}</span>
+            <span>
+              选 <strong class="${d.isOptimal ? 'text-emerald-500' : 'text-rose-500'}">${ACTION_SHORT[d.chosen]}</strong>
+              ${d.isOptimal ? ' ✓' : ` → 应选 <strong class="text-emerald-500">${ACTION_SHORT[d.optimal]}</strong> (损 ${d.evLoss.toFixed(3)})`}
+            </span>
+          </div>
+        `).join('');
+        return `
+          <div class="rounded-lg bg-[var(--content)] border ${perfect ? 'border-[var(--border)]' : 'border-rose-500/35'} p-3 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-bold">第 ${h.id} 局</span>
+                <span class="px-1.5 py-0.5 rounded text-xs font-semibold ${perfect ? 'bg-emerald-500/15 text-emerald-500' : 'bg-rose-500/15 text-rose-500'}">
+                  ${h.decisions.length === 0 ? '天和BJ' : (perfect ? '全部最优' : `${h.mistakeCount} 处错题`)}
+                </span>
+                <span class="text-[var(--muted-foreground)]">${h.mode} · ${h.timestamp}</span>
+              </div>
+              <div class="font-bold tabular-nums ${pCls}">${h.totalPayout >= 0 ? '+' : ''}${h.totalPayout} HK$</div>
+            </div>
+            <div class="text-[var(--muted-foreground)]">庄家: ${h.dealerCards.join(' ')} (${h.dealerTotalText}) · 闲家: ${h.playerSummary}</div>
+            ${decRows}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 8. TAB SWITCHING & EVENT LISTENERS
+    // =========================================================================
+    function switchTab(name) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      document.getElementById(`tab-${name}`).classList.remove('hidden');
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === name;
+        btn.className = `tab-btn px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+          active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+        }`;
+      });
+      if (name === 'chart') renderStrategyChart();
+      if (name === 'history') renderHistoryTab();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('modeSelect').addEventListener('change', (e) => {
+      state.mode = e.target.value;
+      renderAll();
+      if (!document.getElementById('tab-chart').classList.contains('hidden')) renderStrategyChart();
+    });
+
+    document.getElementById('dealModeSelect').addEventListener('change', (e) => {
+      state.dealMode = e.target.value;
+      state.shoe = buildShuffledShoe(DECKS);
+      renderHeaderAndStats();
+    });
+
+    document.getElementById('insToggle').addEventListener('change', (e) => {
+      state.askInsurance = e.target.checked;
+    });
+
+    document.getElementById('hintToggle').addEventListener('change', (e) => {
+      state.showHints = e.target.checked;
+      renderTable();
+    });
+
+    document.querySelectorAll('.bet-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.bet = Number(btn.dataset.bet);
+        renderHeaderAndStats();
+      });
+    });
+
+    document.getElementById('btnDeal').addEventListener('click', startNewHand);
+    document.getElementById('btnHit').addEventListener('click', () => performAction('H'));
+    document.getElementById('btnStand').addEventListener('click', () => performAction('S'));
+    document.getElementById('btnDouble').addEventListener('click', () => performAction('D'));
+    document.getElementById('btnSplit').addEventListener('click', () => performAction('P'));
+    document.getElementById('btnSurrender').addEventListener('click', () => performAction('R'));
+    document.getElementById('btnInsYes').addEventListener('click', () => handleInsuranceDecision(true));
+    document.getElementById('btnInsNo').addEventListener('click', () => handleInsuranceDecision(false));
+
+    document.getElementById('topUpBtn').addEventListener('click', () => {
+      state.stats.bankroll += 10000;
+      saveStats();
+      renderHeaderAndStats();
+    });
+
+    document.querySelectorAll('.hist-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.historyFilter = btn.dataset.filter;
+        renderHistoryTab();
+      });
+    });
+
+    document.getElementById('clearStatsBtn').addEventListener('click', () => {
+      if (!confirm('确认清空全部练习统计与历史复盘记录？')) return;
+      state.stats = DEFAULT_STATS();
+      saveStats();
+      renderAll();
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (document.getElementById('tab-play').classList.contains('hidden')) return;
+      const k = e.key.toLowerCase();
+      if (state.phase === 'idle' || state.phase === 'done') {
+        if (k === ' ' || k === 'enter') {
+          e.preventDefault();
+          startNewHand();
+        }
+      } else if (state.phase === 'insurance') {
+        if (k === 'y') handleInsuranceDecision(true);
+        else if (k === 'n') handleInsuranceDecision(false);
+      } else if (state.phase === 'player') {
+        if (k === 'h') performAction('H');
+        else if (k === 's') performAction('S');
+        else if (k === 'd') performAction('D');
+        else if (k === 'p') performAction('P');
+        else if (k === 'r') performAction('R');
+      }
+    });
+
+    // Theme persistence & toggle
+    const THEME_KEY = 'macau_bj_theme';
+    function applyTheme(theme) {
+      const isDark = theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      const btn = document.getElementById('themeToggle');
+      if (btn) btn.textContent = isDark ? '☀️ 亮色' : '🌙 暗色';
+    }
+    let savedTheme = null;
+    try { savedTheme = localStorage.getItem(THEME_KEY); } catch {}
+    if (!savedTheme) {
+      savedTheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    applyTheme(savedTheme);
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+      applyTheme(next);
+      try { localStorage.setItem(THEME_KEY, next); } catch {}
+    });
+
+    // Initialize
+    switchTab('play');
+    // Warm up OBO exact DP table right away (~35ms)
+    getStrategyTable('OBO');
+    renderAll();
+  })();
+  </script>
+</body>
+</html>
